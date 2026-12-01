@@ -1,0 +1,6 @@
+{
+  "name": "PharmaNet",
+  "description": "Multi-hospital healthcare management platform with role-based workspaces, patient EMR, pharmacy inventory, laboratory, OPD/IPD, billing, HR, and network analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

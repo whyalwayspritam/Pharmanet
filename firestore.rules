@@ -1,0 +1,634 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'fullstackdeveloperpritam@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOwnedHospital(hospitalId) {
+      return isValidId(hospitalId) &&
+        exists(/databases/$(database)/documents/hospitals/$(hospitalId)) &&
+        get(/databases/$(database)/documents/hospitals/$(hospitalId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidRole(role) {
+      return role in [
+        'SUPER_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_MANAGER', 'DOCTOR',
+        'NURSE', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN',
+        'ACCOUNTANT', 'HR_MANAGER', 'INVENTORY_MANAGER', 'PATIENT'
+      ];
+    }
+
+    // Validation helpers
+    function isValidUserProfile(data) {
+      return isValidId(data.userId) &&
+        isStr(data.displayName, 1, 120) &&
+        isValidRole(data.activeRole) &&
+        (!('activeHospitalId' in data) || isStr(data.activeHospitalId, 1, 128)) &&
+        (!('subscriptionTier' in data) || isStr(data.subscriptionTier, 1, 40)) &&
+        (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+        (!('mfaEnabled' in data) || data.mfaEnabled is bool) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHospital(data) {
+      return isValidId(data.ownerId) &&
+        isStr(data.name, 2, 120) &&
+        isStr(data.code, 2, 24) &&
+        data.status in ['ACTIVE', 'SUSPENDED', 'PENDING'] &&
+        data.subscriptionPlan in ['ENTERPRISE', 'PRO', 'CLINIC'] &&
+        isStr(data.city, 1, 80) &&
+        isStr(data.address, 1, 200) &&
+        isStr(data.phone, 3, 32) &&
+        (!('email' in data) || isStr(data.email, 0, 120)) &&
+        isStr(data.workingHours, 1, 80) &&
+        data.monthlyRevenue is number && data.monthlyRevenue >= 0 &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBranch(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.name, 2, 120) &&
+        isStr(data.code, 2, 24) &&
+        isStr(data.city, 1, 80) &&
+        isStr(data.phone, 3, 32) &&
+        data.departments is list && data.departments.size() <= 20 &&
+        (data.departments.size() == 0 || isStr(data.departments[0], 1, 60)) &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPatient(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.mrn, 3, 32) &&
+        isStr(data.fullName, 2, 120) &&
+        data.age is int && data.age >= 0 && data.age <= 150 &&
+        data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
+        isStr(data.bloodGroup, 1, 10) &&
+        isStr(data.phone, 3, 32) &&
+        isStr(data.emergencyContact, 3, 80) &&
+        data.allergies is list && data.allergies.size() <= 20 &&
+        (data.allergies.size() == 0 || isStr(data.allergies[0], 1, 60)) &&
+        isStr(data.medicalHistory, 0, 1000) &&
+        data.status in ['ACTIVE', 'ADMITTED', 'DISCHARGED'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDoctor(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.fullName, 2, 120) &&
+        isStr(data.specialization, 2, 100) &&
+        isStr(data.department, 2, 80) &&
+        isStr(data.qualification, 2, 120) &&
+        data.consultationFee is number && data.consultationFee >= 0 &&
+        isStr(data.availableDays, 1, 80) &&
+        data.availabilityStatus in ['AVAILABLE', 'IN_OPD', 'IN_OT', 'OFF_DUTY'] &&
+        data.patientsToday is int && data.patientsToday >= 0 &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppointment(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isValidId(data.patientId) &&
+        isStr(data.patientName, 2, 120) &&
+        isValidId(data.doctorId) &&
+        isStr(data.doctorName, 2, 120) &&
+        isStr(data.department, 2, 80) &&
+        isStr(data.slotDate, 4, 32) &&
+        isStr(data.slotTime, 3, 32) &&
+        data.tokenNumber is int && data.tokenNumber >= 1 &&
+        data.visitType in ['OPD', 'ONLINE', 'FOLLOW_UP'] &&
+        data.status in ['SCHEDULED', 'CONFIRMED', 'IN_CONSULTATION', 'COMPLETED', 'CANCELLED'] &&
+        isStr(data.diagnosis, 0, 500) &&
+        isStr(data.prescriptionSummary, 0, 500) &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMedicine(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.brandName, 2, 120) &&
+        isStr(data.genericName, 2, 120) &&
+        isStr(data.category, 2, 60) &&
+        isStr(data.manufacturer, 2, 100) &&
+        isStr(data.supplierName, 2, 100) &&
+        isStr(data.batchNumber, 2, 40) &&
+        isStr(data.expiryDateLabel, 4, 32) &&
+        data.stockQty is int && data.stockQty >= 0 &&
+        data.reorderLevel is int && data.reorderLevel >= 0 &&
+        data.unitPrice is number && data.unitPrice >= 0 &&
+        data.status in ['IN_STOCK', 'LOW_STOCK', 'EXPIRED'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPharmacyOrder(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        data.orderType in ['DISPENSE', 'PURCHASE_ORDER', 'RETURN'] &&
+        isValidId(data.medicineId) &&
+        isStr(data.medicineName, 2, 120) &&
+        isStr(data.partyName, 2, 120) &&
+        data.quantity is int && data.quantity >= 1 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.status in ['PENDING', 'COMPLETED', 'RETURNED'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLabOrder(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isValidId(data.patientId) &&
+        isStr(data.patientName, 2, 120) &&
+        isStr(data.testName, 2, 120) &&
+        isStr(data.testCategory, 2, 60) &&
+        isStr(data.doctorName, 2, 120) &&
+        isStr(data.technicianName, 0, 120) &&
+        data.sampleStatus in ['ORDERED', 'COLLECTED', 'PROCESSING', 'COMPLETED'] &&
+        isStr(data.resultSummary, 0, 600) &&
+        data.fee is number && data.fee >= 0 &&
+        data.abnormalResult is bool &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBed(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.wardName, 2, 80) &&
+        isStr(data.roomNumber, 1, 24) &&
+        isStr(data.bedNumber, 1, 24) &&
+        data.bedType in ['GENERAL', 'ICU', 'PRIVATE', 'NICU'] &&
+        data.dailyRate is number && data.dailyRate >= 0 &&
+        data.status in ['AVAILABLE', 'OCCUPIED', 'MAINTENANCE'] &&
+        isStr(data.patientId, 0, 128) &&
+        isStr(data.patientName, 0, 120) &&
+        isStr(data.nursingNotes, 0, 600) &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInvoice(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.invoiceNumber, 3, 40) &&
+        isValidId(data.patientId) &&
+        isStr(data.patientName, 2, 120) &&
+        data.category in ['OPD', 'IPD', 'PHARMACY', 'LAB', 'PROCEDURE'] &&
+        data.subtotal is number && data.subtotal >= 0 &&
+        data.discountAmount is number && data.discountAmount >= 0 &&
+        data.paidAmount is number && data.paidAmount >= 0 &&
+        isStr(data.insuranceProvider, 0, 80) &&
+        data.status in ['UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEmployee(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.fullName, 2, 120) &&
+        isStr(data.roleTitle, 2, 80) &&
+        isStr(data.department, 2, 80) &&
+        isStr(data.shift, 2, 40) &&
+        data.attendanceStatus in ['PRESENT', 'ON_LEAVE', 'ABSENT'] &&
+        data.monthlySalary is number && data.monthlySalary >= 0 &&
+        data.payrollStatus in ['PENDING', 'PAID'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInventoryItem(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.itemName, 2, 120) &&
+        data.category in ['EQUIPMENT', 'SUPPLIES', 'CONSUMABLES'] &&
+        isStr(data.supplier, 2, 100) &&
+        data.quantity is int && data.quantity >= 0 &&
+        data.minThreshold is int && data.minThreshold >= 0 &&
+        data.unitCost is number && data.unitCost >= 0 &&
+        data.status in ['OPTIMAL', 'LOW', 'TRANSFER_PENDING'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClinicalOp(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        data.moduleType in ['RADIOLOGY', 'BLOOD_BANK', 'AMBULANCE', 'OT', 'INSURANCE', 'TELEMEDICINE'] &&
+        isStr(data.title, 2, 120) &&
+        isStr(data.subtitle, 0, 160) &&
+        isStr(data.patientOrUnit, 1, 120) &&
+        isStr(data.status, 2, 40) &&
+        isStr(data.scheduledAt, 0, 40) &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return isValidId(data.ownerId) &&
+        isValidId(data.hospitalId) &&
+        isStr(data.actorEmail, 2, 120) &&
+        isStr(data.actorRole, 2, 40) &&
+        isStr(data.action, 2, 80) &&
+        isStr(data.module, 2, 60) &&
+        isStr(data.details, 2, 400) &&
+        data.severity in ['INFO', 'ALERT'] &&
+        data.demoRecord is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // 1. Admins (read-only self lookup)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list, write: if false;
+    }
+
+    // 2. Users (strict self isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'activeRole', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'activeRole', 'activeHospitalId', 'subscriptionTier', 'notificationsEnabled', 'mfaEnabled', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        (request.auth.uid == userId || isSuperAdmin()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeRole', 'activeHospitalId', 'subscriptionTier', 'notificationsEnabled', 'mfaEnabled', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+    }
+
+    // 3. Hospitals
+    match /hospitals/{hospitalId} {
+      allow get: if isSignedIn() && isValidId(hospitalId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(hospitalId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'name', 'code', 'status', 'subscriptionPlan', 'city', 'address', 'phone', 'workingHours', 'monthlyRevenue', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'name', 'code', 'status', 'subscriptionPlan', 'city', 'address', 'phone', 'email', 'workingHours', 'monthlyRevenue', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidHospital(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(hospitalId) &&
+        isValidHospital(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'status', 'subscriptionPlan', 'city', 'address', 'phone', 'email', 'workingHours', 'monthlyRevenue', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(hospitalId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 4. Branches
+    match /branches/{branchId} {
+      allow get: if isSignedIn() && isValidId(branchId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(branchId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'name', 'code', 'city', 'phone', 'departments', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'name', 'code', 'city', 'phone', 'departments', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidBranch(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(branchId) &&
+        isValidBranch(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'city', 'phone', 'departments', 'status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(branchId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 5. Patients
+    match /patients/{patientId} {
+      allow get: if isSignedIn() && isValidId(patientId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(patientId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'mrn', 'fullName', 'age', 'gender', 'bloodGroup', 'phone', 'emergencyContact', 'allergies', 'medicalHistory', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'mrn', 'fullName', 'age', 'gender', 'bloodGroup', 'phone', 'emergencyContact', 'allergies', 'medicalHistory', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidPatient(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(patientId) &&
+        isValidPatient(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'age', 'gender', 'bloodGroup', 'phone', 'emergencyContact', 'allergies', 'medicalHistory', 'status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(patientId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 6. Doctors
+    match /doctors/{doctorId} {
+      allow get: if isSignedIn() && isValidId(doctorId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(doctorId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'fullName', 'specialization', 'department', 'qualification', 'consultationFee', 'availableDays', 'availabilityStatus', 'patientsToday', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'fullName', 'specialization', 'department', 'qualification', 'consultationFee', 'availableDays', 'availabilityStatus', 'patientsToday', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidDoctor(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(doctorId) &&
+        isValidDoctor(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'specialization', 'department', 'qualification', 'consultationFee', 'availableDays', 'availabilityStatus', 'patientsToday', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(doctorId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 7. Appointments (with Terminal State Locking)
+    match /appointments/{appointmentId} {
+      allow get: if isSignedIn() && isValidId(appointmentId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(appointmentId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'patientId', 'patientName', 'doctorId', 'doctorName', 'department', 'slotDate', 'slotTime', 'tokenNumber', 'visitType', 'status', 'diagnosis', 'prescriptionSummary', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'patientId', 'patientName', 'doctorId', 'doctorName', 'department', 'slotDate', 'slotTime', 'tokenNumber', 'visitType', 'status', 'diagnosis', 'prescriptionSummary', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidAppointment(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(appointmentId) &&
+        isValidAppointment(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        (!(existing().status in ['COMPLETED', 'CANCELLED']) || isSuperAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['slotDate', 'slotTime', 'status', 'diagnosis', 'prescriptionSummary', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(appointmentId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 8. Medicines (Pharmacy Master & Batch Stock)
+    match /medicines/{medicineId} {
+      allow get: if isSignedIn() && isValidId(medicineId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(medicineId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'brandName', 'genericName', 'category', 'manufacturer', 'supplierName', 'batchNumber', 'expiryDateLabel', 'stockQty', 'reorderLevel', 'unitPrice', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'brandName', 'genericName', 'category', 'manufacturer', 'supplierName', 'batchNumber', 'expiryDateLabel', 'stockQty', 'reorderLevel', 'unitPrice', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidMedicine(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(medicineId) &&
+        isValidMedicine(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['brandName', 'genericName', 'category', 'manufacturer', 'supplierName', 'batchNumber', 'expiryDateLabel', 'stockQty', 'reorderLevel', 'unitPrice', 'status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(medicineId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 9. Pharmacy Orders
+    match /pharmacy_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'orderType', 'medicineId', 'medicineName', 'partyName', 'quantity', 'totalAmount', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'orderType', 'medicineId', 'medicineName', 'partyName', 'quantity', 'totalAmount', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidPharmacyOrder(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidPharmacyOrder(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quantity', 'totalAmount', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(orderId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 10. Lab Orders
+    match /lab_orders/{labOrderId} {
+      allow get: if isSignedIn() && isValidId(labOrderId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(labOrderId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'patientId', 'patientName', 'testName', 'testCategory', 'doctorName', 'technicianName', 'sampleStatus', 'resultSummary', 'fee', 'abnormalResult', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'patientId', 'patientName', 'testName', 'testCategory', 'doctorName', 'technicianName', 'sampleStatus', 'resultSummary', 'fee', 'abnormalResult', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidLabOrder(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(labOrderId) &&
+        isValidLabOrder(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['technicianName', 'sampleStatus', 'resultSummary', 'abnormalResult', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(labOrderId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 11. IPD Wards & Beds
+    match /beds/{bedId} {
+      allow get: if isSignedIn() && isValidId(bedId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(bedId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'wardName', 'roomNumber', 'bedNumber', 'bedType', 'dailyRate', 'status', 'patientId', 'patientName', 'nursingNotes', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'wardName', 'roomNumber', 'bedNumber', 'bedType', 'dailyRate', 'status', 'patientId', 'patientName', 'nursingNotes', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidBed(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(bedId) &&
+        isValidBed(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'patientId', 'patientName', 'nursingNotes', 'dailyRate', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(bedId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 12. Invoices (with Terminal State Locking on REFUNDED)
+    match /invoices/{invoiceId} {
+      allow get: if isSignedIn() && isValidId(invoiceId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(invoiceId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'invoiceNumber', 'patientId', 'patientName', 'category', 'subtotal', 'discountAmount', 'paidAmount', 'insuranceProvider', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'invoiceNumber', 'patientId', 'patientName', 'category', 'subtotal', 'discountAmount', 'paidAmount', 'insuranceProvider', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidInvoice(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(invoiceId) &&
+        isValidInvoice(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        (existing().status != 'REFUNDED' || isSuperAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['discountAmount', 'paidAmount', 'insuranceProvider', 'status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(invoiceId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 13. Employees (HR & Payroll)
+    match /employees/{employeeId} {
+      allow get: if isSignedIn() && isValidId(employeeId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(employeeId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'fullName', 'roleTitle', 'department', 'shift', 'attendanceStatus', 'monthlySalary', 'payrollStatus', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'fullName', 'roleTitle', 'department', 'shift', 'attendanceStatus', 'monthlySalary', 'payrollStatus', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidEmployee(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(employeeId) &&
+        isValidEmployee(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['roleTitle', 'department', 'shift', 'attendanceStatus', 'monthlySalary', 'payrollStatus', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(employeeId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 14. Inventory Items
+    match /inventory_items/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(itemId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'itemName', 'category', 'supplier', 'quantity', 'minThreshold', 'unitCost', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'itemName', 'category', 'supplier', 'quantity', 'minThreshold', 'unitCost', 'status', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidInventoryItem(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidInventoryItem(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['supplier', 'quantity', 'minThreshold', 'unitCost', 'status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(itemId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 15. Clinical Ops (Radiology, Blood Bank, Ambulance, OT, Insurance, Telemedicine)
+    match /clinical_ops/{opId} {
+      allow get: if isSignedIn() && isValidId(opId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(opId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'moduleType', 'title', 'subtitle', 'patientOrUnit', 'status', 'scheduledAt', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'moduleType', 'title', 'subtitle', 'patientOrUnit', 'status', 'scheduledAt', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidClinicalOp(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if isSignedIn() &&
+        isValidId(opId) &&
+        isValidClinicalOp(incoming()) &&
+        (existing().ownerId == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().hospitalId == existing().hospitalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'patientOrUnit', 'status', 'scheduledAt', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(opId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // 16. Audit Logs (append-only immutable trail; owner can create and read, never mutate)
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'hospitalId', 'actorEmail', 'actorRole', 'action', 'module', 'details', 'severity', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'hospitalId', 'actorEmail', 'actorRole', 'action', 'module', 'details', 'severity', 'demoRecord', 'createdAt', 'updatedAt']) &&
+        isValidAuditLog(incoming()) &&
+        isOwnedHospital(incoming().hospitalId);
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(logId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+  }
+}

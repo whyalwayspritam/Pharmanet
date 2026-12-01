@@ -1,0 +1,344 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user workspace preferences and active role lens.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "activeRole": {
+          "type": "string",
+          "enum": [
+            "SUPER_ADMIN", "HOSPITAL_ADMIN", "HOSPITAL_MANAGER", "DOCTOR",
+            "NURSE", "RECEPTIONIST", "PHARMACIST", "LAB_TECHNICIAN",
+            "ACCOUNTANT", "HR_MANAGER", "INVENTORY_MANAGER", "PATIENT"
+          ]
+        },
+        "activeHospitalId": { "type": "string", "description": "Currently selected hospital ID or ALL" },
+        "subscriptionTier": { "type": "string", "description": "Network subscription tier" },
+        "notificationsEnabled": { "type": "boolean" },
+        "mfaEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "activeRole", "createdAt", "updatedAt"]
+    },
+    "Hospital": {
+      "title": "Hospital",
+      "description": "Registered hospital tenant in the PharmaNet network.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "PENDING"] },
+        "subscriptionPlan": { "type": "string", "enum": ["ENTERPRISE", "PRO", "CLINIC"] },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "workingHours": { "type": "string" },
+        "monthlyRevenue": { "type": "number" },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "code", "status", "subscriptionPlan", "city", "address", "phone", "workingHours", "monthlyRevenue", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "HospitalBranch": {
+      "title": "HospitalBranch",
+      "description": "Branch facility and clinical departments for a hospital.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "city": { "type": "string" },
+        "phone": { "type": "string" },
+        "departments": { "type": "array" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "name", "code", "city", "phone", "departments", "status", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Longitudinal patient electronic medical record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "mrn": { "type": "string" },
+        "fullName": { "type": "string" },
+        "age": { "type": "integer" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"] },
+        "bloodGroup": { "type": "string" },
+        "phone": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "allergies": { "type": "array" },
+        "medicalHistory": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "ADMITTED", "DISCHARGED"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "mrn", "fullName", "age", "gender", "bloodGroup", "phone", "emergencyContact", "allergies", "medicalHistory", "status", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "Doctor": {
+      "title": "Doctor",
+      "description": "Registered physician profile, specialty, fee, and availability.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "specialization": { "type": "string" },
+        "department": { "type": "string" },
+        "qualification": { "type": "string" },
+        "consultationFee": { "type": "number" },
+        "availableDays": { "type": "string" },
+        "availabilityStatus": { "type": "string", "enum": ["AVAILABLE", "IN_OPD", "IN_OT", "OFF_DUTY"] },
+        "patientsToday": { "type": "integer" },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "fullName", "specialization", "department", "qualification", "consultationFee", "availableDays", "availabilityStatus", "patientsToday", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "OPD and online consultation appointment with token and prescription.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "doctorId": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "department": { "type": "string" },
+        "slotDate": { "type": "string" },
+        "slotTime": { "type": "string" },
+        "tokenNumber": { "type": "integer" },
+        "visitType": { "type": "string", "enum": ["OPD", "ONLINE", "FOLLOW_UP"] },
+        "status": { "type": "string", "enum": ["SCHEDULED", "CONFIRMED", "IN_CONSULTATION", "COMPLETED", "CANCELLED"] },
+        "diagnosis": { "type": "string" },
+        "prescriptionSummary": { "type": "string" },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "patientId", "patientName", "doctorId", "doctorName", "department", "slotDate", "slotTime", "tokenNumber", "visitType", "status", "diagnosis", "prescriptionSummary", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Pharmacy medicine master, batch number, expiry, and stock quantity.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "brandName": { "type": "string" },
+        "genericName": { "type": "string" },
+        "category": { "type": "string" },
+        "manufacturer": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "batchNumber": { "type": "string" },
+        "expiryDateLabel": { "type": "string" },
+        "stockQty": { "type": "integer" },
+        "reorderLevel": { "type": "integer" },
+        "unitPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["IN_STOCK", "LOW_STOCK", "EXPIRED"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "brandName", "genericName", "category", "manufacturer", "supplierName", "batchNumber", "expiryDateLabel", "stockQty", "reorderLevel", "unitPrice", "status", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "PharmacyOrder": {
+      "title": "PharmacyOrder",
+      "description": "Pharmacy dispensing, purchase orders, and stock returns.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "orderType": { "type": "string", "enum": ["DISPENSE", "PURCHASE_ORDER", "RETURN"] },
+        "medicineId": { "type": "string" },
+        "medicineName": { "type": "string" },
+        "partyName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "RETURNED"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "orderType", "medicineId", "medicineName", "partyName", "quantity", "totalAmount", "status", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "LabOrder": {
+      "title": "LabOrder",
+      "description": "Laboratory test order, sample tracking, and diagnostic result.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "testName": { "type": "string" },
+        "testCategory": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "technicianName": { "type": "string" },
+        "sampleStatus": { "type": "string", "enum": ["ORDERED", "COLLECTED", "PROCESSING", "COMPLETED"] },
+        "resultSummary": { "type": "string" },
+        "fee": { "type": "number" },
+        "abnormalResult": { "type": "boolean" },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "patientId", "patientName", "testName", "testCategory", "doctorName", "technicianName", "sampleStatus", "resultSummary", "fee", "abnormalResult", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "WardBed": {
+      "title": "WardBed",
+      "description": "IPD ward, room, bed occupancy, and nursing notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "wardName": { "type": "string" },
+        "roomNumber": { "type": "string" },
+        "bedNumber": { "type": "string" },
+        "bedType": { "type": "string", "enum": ["GENERAL", "ICU", "PRIVATE", "NICU"] },
+        "dailyRate": { "type": "number" },
+        "status": { "type": "string", "enum": ["AVAILABLE", "OCCUPIED", "MAINTENANCE"] },
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "nursingNotes": { "type": "string" },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "wardName", "roomNumber", "bedNumber", "bedType", "dailyRate", "status", "patientId", "patientName", "nursingNotes", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Hospital billing invoice, payment collection, discount, and insurance TPA.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "category": { "type": "string", "enum": ["OPD", "IPD", "PHARMACY", "LAB", "PROCEDURE"] },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "insuranceProvider": { "type": "string" },
+        "status": { "type": "string", "enum": ["UNPAID", "PARTIAL", "PAID", "REFUNDED"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "invoiceNumber", "patientId", "patientName", "category", "subtotal", "discountAmount", "paidAmount", "insuranceProvider", "status", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Hospital staff HR profile, shift, attendance, and payroll.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "department": { "type": "string" },
+        "shift": { "type": "string" },
+        "attendanceStatus": { "type": "string", "enum": ["PRESENT", "ON_LEAVE", "ABSENT"] },
+        "monthlySalary": { "type": "number" },
+        "payrollStatus": { "type": "string", "enum": ["PENDING", "PAID"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "fullName", "roleTitle", "department", "shift", "attendanceStatus", "monthlySalary", "payrollStatus", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Hospital medical equipment, supplies, and consumables stock.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "category": { "type": "string", "enum": ["EQUIPMENT", "SUPPLIES", "CONSUMABLES"] },
+        "supplier": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "minThreshold": { "type": "integer" },
+        "unitCost": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPTIMAL", "LOW", "TRANSFER_PENDING"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "itemName", "category", "supplier", "quantity", "minThreshold", "unitCost", "status", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "ClinicalOp": {
+      "title": "ClinicalOp",
+      "description": "Specialized hospital operations for Radiology, Blood Bank, Ambulance, OT, Insurance, and Telemedicine.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "moduleType": { "type": "string", "enum": ["RADIOLOGY", "BLOOD_BANK", "AMBULANCE", "OT", "INSURANCE", "TELEMEDICINE"] },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "patientOrUnit": { "type": "string" },
+        "status": { "type": "string" },
+        "scheduledAt": { "type": "string" },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "moduleType", "title", "subtitle", "patientOrUnit", "status", "scheduledAt", "demoRecord", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable activity and security audit trail entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "module": { "type": "string" },
+        "details": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "ALERT"] },
+        "demoRecord": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "hospitalId", "actorEmail", "actorRole", "action", "module", "details", "severity", "demoRecord", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User workspace preferences" },
+    "/hospitals/{hospitalId}": { "schema": { "$ref": "#/entities/Hospital" }, "description": "Registered hospitals" },
+    "/branches/{branchId}": { "schema": { "$ref": "#/entities/HospitalBranch" }, "description": "Hospital branches and departments" },
+    "/patients/{patientId}": { "schema": { "$ref": "#/entities/Patient" }, "description": "Hospital patients and EMR" },
+    "/doctors/{doctorId}": { "schema": { "$ref": "#/entities/Doctor" }, "description": "Hospital physicians" },
+    "/appointments/{appointmentId}": { "schema": { "$ref": "#/entities/Appointment" }, "description": "OPD and online appointments" },
+    "/medicines/{medicineId}": { "schema": { "$ref": "#/entities/Medicine" }, "description": "Pharmacy medicine master and stock" },
+    "/pharmacy_orders/{orderId}": { "schema": { "$ref": "#/entities/PharmacyOrder" }, "description": "Pharmacy dispensing and POs" },
+    "/lab_orders/{labOrderId}": { "schema": { "$ref": "#/entities/LabOrder" }, "description": "Laboratory tests and reports" },
+    "/beds/{bedId}": { "schema": { "$ref": "#/entities/WardBed" }, "description": "IPD wards and bed management" },
+    "/invoices/{invoiceId}": { "schema": { "$ref": "#/entities/Invoice" }, "description": "Hospital billing and payments" },
+    "/employees/{employeeId}": { "schema": { "$ref": "#/entities/Employee" }, "description": "HR, attendance, and payroll" },
+    "/inventory_items/{itemId}": { "schema": { "$ref": "#/entities/InventoryItem" }, "description": "Hospital inventory and equipment" },
+    "/clinical_ops/{opId}": { "schema": { "$ref": "#/entities/ClinicalOp" }, "description": "Radiology, Blood Bank, Ambulance, OT, Insurance, Telemedicine" },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Security audit logs and alerts" }
+  }
+}
